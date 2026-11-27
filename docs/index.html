@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Price a construction change order with labor burden, capped markup tiers, credits, bond, tax, and an SOV rollup.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Construction Change Order Markup</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./demo.js"></script>
+</head>
+<body>
+  <header class="shell masthead">
+    <a href="https://github.com/shihaowei49-cloud/construction-change-order-markup">Source on GitHub</a>
+    <div class="intro">
+      <h1>Change order<br>markup calculator</h1>
+      <p>Follow each dollar from direct cost through tiered OH&amp;P, tax, and bond to the adjusted contract and schedule of values.</p>
+    </div>
+  </header>
+  <main class="shell">
+    <noscript><p>Enable JavaScript to run the calculator.</p></noscript>
+    <div class="workbench">
+      <form id="inputs">
+        <h2>Change order inputs</h2>
+        <div class="fields">
+          <label>Original contract ($)<input name="contract" inputmode="decimal" value="10000" required></label>
+          <label>Credit policy
+            <select name="credit">
+              <option value="direct-only">Direct cost + applicable tax</option>
+              <option value="mirror">Reverse full pricing</option>
+            </select>
+          </label>
+        </div>
+        <label>Cost lines
+          <textarea name="lines" rows="5" spellcheck="false" required aria-describedby="line-format">Crew | 03 | labor | 100 | add | 25
+Concrete | 03 | materials | 100
+Controls | 26 | subcontract | 200 | add | 0 | 2
+Lift | 01 | equipment | 50 | deduct</textarea>
+        </label>
+        <p id="line-format" class="hint">ID | SOV code | labor, materials, equipment, or subcontract | dollars | add/deduct | labor burden % | tier | taxable yes/no. The last four fields are optional.</p>
+        <details open>
+          <summary>Overhead and profit</summary>
+          <div class="fields">
+            <label>Prime self rate (%)<input name="selfRate" inputmode="decimal" value="15" required></label>
+            <label>Prime self cap (%)<input name="selfCap" inputmode="decimal" value="10" required></label>
+            <label>Prime on sub rate (%)<input name="subRate" inputmode="decimal" value="7.5" required></label>
+            <label>Prime on sub cap (%)<input name="subCap" inputmode="decimal" value="5" required></label>
+          </div>
+          <label>Subcontractor tiers
+            <textarea name="tiers" rows="2" spellcheck="false" aria-describedby="tier-format">10 | 10
+7.5 | 5</textarea>
+          </label>
+          <p id="tier-format" class="hint">Rate % | cap % per row, from closest to prime to deepest tier.</p>
+        </details>
+        <details>
+          <summary>Tax and bond</summary>
+          <div class="fields">
+            <label>Sales tax (%)<input name="tax" inputmode="decimal" value="8" required></label>
+            <label>Bond (%)<input name="bond" inputmode="decimal" value="2" required></label>
+            <label>Cascade order
+              <select name="order">
+                <option value="tax-then-bond">Tax, then bond</option>
+                <option value="bond-then-tax">Bond, then tax</option>
+              </select>
+            </label>
+            <label>Tax base
+              <select name="taxBase">
+                <option value="direct">Direct cost</option>
+                <option value="marked-up" selected>Cost with markup</option>
+              </select>
+            </label>
+          </div>
+          <label class="checkbox"><input type="checkbox" name="taxBond"> Tax attributable bond when bond runs first</label>
+        </details>
+        <details>
+          <summary>Original schedule of values</summary>
+          <label>SOV baseline (optional)
+            <textarea name="sov" rows="3" spellcheck="false" aria-describedby="sov-format">01 | 500
+03 | 5000
+09 | 4500</textarea>
+          </label>
+          <p id="sov-format" class="hint">Code | original dollars per row. The total must match the original contract. Leave blank for a changes-only rollup.</p>
+        </details>
+        <button type="submit">Price change order</button>
+        <p id="error" class="error" role="alert"></p>
+      </form>
+      <section class="results" id="results" aria-labelledby="results-title" hidden>
+        <h2 id="results-title">Contract adjustment</h2>
+        <dl class="metrics" aria-live="polite">
+          <div><dt>Original contract</dt><dd id="original"></dd></div>
+          <div><dt>Net change</dt><dd id="change"></dd></div>
+          <div><dt>Adjusted contract</dt><dd id="adjusted"></dd></div>
+        </dl>
+        <div class="table-scroll" tabindex="0" aria-label="Cost line pricing table">
+          <table>
+            <caption>Pricing by cost line</caption>
+            <thead><tr><th scope="col">Line</th><th scope="col">Direct</th><th scope="col">Sub OH&amp;P</th><th scope="col">Prime OH&amp;P</th><th scope="col">Tax</th><th scope="col">Bond</th><th scope="col">Total</th></tr></thead>
+            <tbody id="line-prices"></tbody>
+          </table>
+        </div>
+        <section class="breakdown" aria-labelledby="markup-title">
+          <h2 id="markup-title">Markup detail</h2>
+          <label class="picker">Cost line<select id="line"></select></label>
+          <p id="burden" class="hint" aria-live="polite"></p>
+          <div class="table-scroll" tabindex="0" aria-label="Markup detail table">
+            <table>
+              <caption id="markup-caption"></caption>
+              <thead><tr><th scope="col">Stage</th><th scope="col">Base</th><th scope="col">Applied rate</th><th scope="col">Amount</th></tr></thead>
+              <tbody id="markup-steps"></tbody>
+            </table>
+          </div>
+        </section>
+        <section class="breakdown" aria-labelledby="rollup-title">
+          <h2 id="rollup-title">Schedule of values</h2>
+          <div class="table-scroll" tabindex="0" aria-label="Schedule of values rollup table">
+            <table>
+              <caption>Contract change by SOV code</caption>
+              <thead><tr><th scope="col">Code</th><th scope="col">Original</th><th scope="col">Change</th><th scope="col">Adjusted</th></tr></thead>
+              <tbody id="sov-rollup"></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+    </div>
+  </main>
+  <footer class="shell related">
+    <p><a href="https://changeorder.shihaoeth.site/?utm_source=github_oss&amp;utm_medium=repo_pages&amp;utm_campaign=quality_wave_6">Construction Change Order Calculator</a></p>
+    <p><a href="https://equiprent.shihaoeth.site/?utm_source=github_oss&amp;utm_medium=repo_pages&amp;utm_campaign=quality_wave_6">Equipment Rental Calculator</a></p>
+  </footer>
+</body>
+</html>
